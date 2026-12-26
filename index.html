@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tanzania: Population Density and Poverty</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  body { margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column;
+         font-family: Arial, Helvetica, sans-serif; color: #12263f; }
+  header { padding: 14px 20px; background: #e6f2f1; display: flex; flex-wrap: wrap;
+           align-items: baseline; justify-content: space-between; gap: 4px 24px; }
+  h1 { margin: 0; font-size: 26px; }
+  header p { margin: 0; font-size: 15px; }
+  header a { color: #0c2c84; }
+  .themes { display: flex; gap: 8px; width: 100%; margin-top: 8px; }
+  .themes button { font: inherit; font-size: 15px; padding: 7px 14px; cursor: pointer; color: #12263f;
+                   background: #fff; border: 1px solid #12263f; border-radius: 5px; }
+  .themes button[aria-pressed=true] { background: #12263f; color: #fff; }
+  #map { flex: 1; min-height: 300px; background: #d3e5ee; }
+  .place span { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; text-align: center; font: 12px Arial, sans-serif; color: #6d6d68; }
+  .place.water span { color: #4b7b92; font-style: italic; }
+  .panel { background: rgba(255,255,255,.94); padding: 10px 12px; border-radius: 6px;
+           box-shadow: 0 1px 8px rgba(0,0,0,.25); font-size: 14px; line-height: 1.45; }
+  .info { min-width: 170px; }
+  .info strong { display: block; font-size: 18px; }
+  .legend i { display: inline-block; width: 18px; height: 14px; margin-right: 8px; vertical-align: -2px; }
+  @media (max-width: 600px) { h1 { font-size: 21px; } .panel { font-size: 12px; padding: 7px 9px; } .legend i { height: 11px; } .leaflet-bottom.leaflet-left { bottom: 38px; } .place { display: none; } }
+  .panel button { font: inherit; cursor: pointer; margin-top: 8px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1 id="title"></h1>
+  <p><span id="subtitle"></span> · <a href="https://github.com/AbbotAntony">GitHub</a></p>
+  <div class="themes" id="themes"></div>
+</header>
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="data/tanzania.js"></script>
+<script>
+  function number(n) { return n.toLocaleString('en'); }
+
+  // 1. The maps. To add one (say maize yield): add its CSV in prepare_data.py, then copy a block here.
+  //    column  = column name in the CSV
+  //    classes = lower limit, colour, legend label (highest class first)
+  //    details = text in the information box
+  var themes = {
+    density: {
+      button: 'Population density', title: 'Tanzania Population Density',
+      subtitle: 'People per km² by region, 2022 census',
+      column: 'density', legend: 'People per km²',
+      classes: [
+        [1000, '#0c2c84', '1,000 or more'], [200, '#225ea8', '200–999'], [100, '#1d91c0', '100–199'],
+        [75, '#41b6c4', '75–99'], [50, '#7fcdbb', '50–74'], [30, '#c7e9b4', '30–49'], [0, '#ffffcc', 'Under 30']
+      ],
+      details: function (p) {
+        return number(p.density) + ' people per km²<br>' + number(p.population) + ' people<br>' + number(p.area_km2) + ' km²';
+      }
+    },
+    poverty: {
+      button: 'Poverty rate', title: 'Tanzania Poverty Rate',
+      subtitle: 'People below the basic needs poverty line. Mainland 2017–18, Zanzibar 2019/20',
+      column: 'poverty', legend: 'People in poverty',
+      classes: [
+        [35, '#8c2d04', '35% or more'], [30, '#d95f0e', '30–34.9%'], [25, '#fe9929', '25–29.9%'],
+        [20, '#fec44f', '20–24.9%'], [10, '#fee391', '10–19.9%'], [0, '#ffffe5', 'Under 10%']
+      ],
+      note: 'Mainland and Zanzibar use<br>separate surveys and poverty<br>lines, so compare with care',
+      details: function (p) {
+        if (p.poverty === null) return 'No data';
+        return p.poverty.toFixed(1) + '% below the basic needs line<br>' + p.food_poverty.toFixed(1) +
+               '% below the food line<br><small>' + p.poverty_source + '</small>';
+      }
+    }
+  };
+  var theme;
+
+  function colour(value) {
+    if (value === null) return '#bdbdbd';
+    for (var i = 0; i < theme.classes.length; i++) if (value >= theme.classes[i][0]) return theme.classes[i][1];
+  }
+
+  // 2. Background map from CARTO. The key is public by design: limit it to your website in the CARTO dashboard.
+  //    If you empty the quotes (''), the map uses its own background from data/background.js instead.
+  var cartoKey = 'cb1_5vok_1_a26241a507ef596c0433b5fe';
+  var map = L.map('map', { zoomSnap: 0.25, minZoom: 5, maxZoom: 13, maxBounds: [[-30, 5], [20, 65]] });
+  map.createPane('background').style.zIndex = 200;
+  map.createPane('names').style.zIndex = 450;            // town names sit above the region colours
+  map.getPane('names').style.pointerEvents = 'none';     // and do not block pointing at a region
+
+  function cartoLayer(name, pane) {
+    L.tileLayer('https://basemaps.cartocdn.com/' + name + '/{z}/{x}/{y}{r}.png?key=' + cartoKey, {
+      pane: pane,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+    }).addTo(map);
+  }
+  function ownBackground() {
+    L.geoJSON(background, {
+      pane: 'background', interactive: false,
+      style: function (f) {
+        return f.properties.kind === 'lake'
+          ? { fillColor: '#d3e5ee', fillOpacity: 1, color: '#a9c6d4', weight: 0.5 }
+          : { fillColor: '#f1f1ee', fillOpacity: 1, color: '#b9b9b4', weight: 1 };
+      }
+    }).addTo(map);
+    [['Kenya', -1.2, 37.8], ['Uganda', 0.6, 32.0], ['Rwanda', -2.0, 29.9], ['Burundi', -3.35, 29.9],
+     ['DR Congo', -5.5, 27.0], ['Zambia', -11.0, 30.6], ['Malawi', -12.6, 33.75], ['Mozambique', -13.2, 38.0],
+     ['Lake Victoria', -0.9, 33.0, 'water'], ['Lake<br>Tanganyika', -6.7, 29.1, 'water'],
+     ['Lake<br>Nyasa', -10.9, 34.25, 'water'], ['Indian Ocean', -8.6, 42.0, 'water']
+    ].forEach(function (p) {
+      L.marker([p[1], p[2]], {
+        pane: 'background', interactive: false, keyboard: false,
+        icon: L.divIcon({ className: 'place ' + (p[3] || ''), html: '<span>' + p[0] + '</span>', iconSize: [0, 0] })
+      }).addTo(map);
+    });
+  }
+  if (cartoKey) {
+    cartoLayer('light_nolabels', 'background');
+    cartoLayer('light_only_labels', 'names');
+  } else {
+    var file = document.createElement('script');
+    file.src = 'data/background.js';
+    file.onload = ownBackground;
+    document.body.appendChild(file);
+    map.attributionControl.addAttribution('Background: <a href="https://www.naturalearthdata.com">Natural Earth</a>');
+  }
+  map.attributionControl.addAttribution('Data: NBS Tanzania, OCGS Zanzibar. Boundaries: <a href="https://www.geoboundaries.org">geoBoundaries</a>');
+
+  // 3. Information box, top right
+  var info = L.control({ position: 'topright' });
+  info.onAdd = function () { return (this.box = L.DomUtil.create('div', 'panel info')); };
+  info.show = function (p) {
+    this.box.innerHTML = p ? '<strong>' + p.region + '</strong>' + theme.details(p) : 'Point at a region, or tap it';
+  };
+  info.addTo(map);
+
+  // 4. Legend, bottom left
+  var legend = L.control({ position: 'bottomleft' });
+  legend.onAdd = function () {
+    this.box = L.DomUtil.create('div', 'panel legend');
+    L.DomEvent.disableClickPropagation(this.box);
+    return this.box;
+  };
+  legend.show = function () {
+    var rows = theme.classes.map(function (c) { return '<i style="background:' + c[1] + '"></i>' + c[2]; });
+    this.box.innerHTML = '<b>' + theme.legend + '</b><br>' + rows.join('<br>') +
+      (theme.note ? '<br><small>' + theme.note + '</small>' : '') + '<br><button type="button">Whole country</button>';
+    this.box.querySelector('button').onclick = wholeCountry;
+  };
+  legend.addTo(map);
+
+  // 5. Regions: colour, highlight, click to zoom
+  function style(f) {
+    return { fillColor: colour(f.properties[theme.column]), fillOpacity: 0.8, color: '#4a5a6a', weight: 1 };
+  }
+  var regions = L.geoJSON(tanzania, {
+    onEachFeature: function (f, layer) {
+      layer.on({
+        mouseover: function () {
+          layer.setStyle({ color: '#12263f', weight: 3 });
+          layer.bringToFront();
+          info.show(f.properties);
+        },
+        mouseout: function () { layer.setStyle(style(f)); info.show(); },
+        click: function () { map.fitBounds(layer.getBounds(), { maxZoom: 10 }); info.show(f.properties); }
+      });
+    }
+  }).addTo(map);
+  function wholeCountry() {   // on a phone, leave room below the country for the legend
+    var room = map.getSize().x < 600 ? 215 : 10;
+    map.fitBounds(regions.getBounds(), { paddingTopLeft: [10, 10], paddingBottomRight: [10, room] });
+  }
+
+  // 6. Switch between maps. A link ending in #poverty opens the poverty map directly.
+  var buttons = document.getElementById('themes');
+  Object.keys(themes).forEach(function (name) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = themes[name].button; b.dataset.name = name;
+    b.onclick = function () { location.hash = name; };
+    buttons.appendChild(b);
+  });
+  function showTheme() {
+    var name = location.hash.slice(1);
+    if (!Object.prototype.hasOwnProperty.call(themes, name)) name = 'density';
+    theme = themes[name];
+    document.getElementById('title').textContent = theme.title;
+    document.getElementById('subtitle').textContent = theme.subtitle;
+    [].forEach.call(buttons.children, function (b) { b.setAttribute('aria-pressed', b.dataset.name === name); });
+    map.invalidateSize();
+    regions.setStyle(style);
+    legend.show();
+    info.show();
+  }
+  window.addEventListener('hashchange', showTheme);
+  showTheme();
+  wholeCountry();
+</script>
+</body>
+</html>
