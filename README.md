@@ -1,5 +1,7 @@
 # Tanzania population density and poverty map
 
+**Live map:** <https://abbotantony.github.io/tanzania-population-and-poverty-map/>
+
 Interactive map of Tanzania's 31 regions: people per km² (2022 census) and basic needs poverty (Mainland 2017–18, Zanzibar 2019/20). Built with GeoPandas and Leaflet.
 
 ## Files
@@ -27,5 +29,5 @@ Interactive map of Tanzania's 31 regions: people per km² (2022 census) and basi
 - Poverty, Zanzibar: Office of the Chief Government Statistician, 2019/20 Household Budget Survey Main Report, Tables 7.3 and 7.4. The report gives districts. Regional rates here are calculated from them, weighting each district by the population implied by its poverty rate and its share of the poor.
 - The two surveys use different years and poverty lines (TZS 49,320 and TZS 66,313 per adult equivalent per month), so Mainland and Zanzibar rates are not strictly comparable.
 - Boundaries: geoBoundaries (CC BY 4.0). Districts were merged into regions and simplified.
-- Area is measured from the boundaries, without the great lakes, so densities differ slightly from those that NBS publishes.
+- Area is measured from the boundaries, without the great lakes, so densities can differ from those that NBS publishes, mostly in small regions such as Dar es Salaam.
 - Background map: OpenStreetMap contributors, CARTO. It needs a free CARTO API key, set as `cartoKey` in `index.html`. If you copy this project, get your own at <https://carto.com/basemaps/apikey>. With no key, the map uses its own background from Natural Earth (public domain).
